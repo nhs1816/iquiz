@@ -129,6 +129,8 @@ button.card:not(:disabled):active{transform:translate(2px,2px); box-shadow:none}
 .redo{background:var(--soft); color:var(--ink); border:2px solid var(--ink); border-radius:10px; padding:6px 12px; font-family:var(--f-display); font-size:15px}
 .dots.tight i{width:9px; height:9px}
 .review .next{width:100%}
+.praise.gate{border-color:var(--red); background:var(--soft)}
+.tile:disabled{opacity:.4; box-shadow:none; cursor:not-allowed}
 .hist{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
 .hist li{display:grid; grid-template-columns:1fr auto auto; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:14px; font-variant-numeric:tabular-nums}
 .hist li:last-child{border-bottom:none}
@@ -2706,9 +2708,13 @@ function home(){
     ? (got?`다 풀었어요! <b>뽑기 ${got}번</b>을 받았어요.`:'다 풀었어요! 뽑기는 다음 주에 다시 도전!')
     : T.max>=RULES[RULES.length-1][0] ? `${TOPICS.length-T.n}영역 남았어요. 다 맞히면 뽑기 ${stampsFor(T.max)}번!` : `${TOPICS.length-T.n}영역 남았어요. 이번 주는 연습하는 주!`;
   const past=Object.keys(S.weeks).filter(k=>k<WEEK).sort().reverse().slice(0,4);
+  const rv=reviewLeft().length;
   app.innerHTML=`
     <header class="top"><h1 class="logo">아이<b>퀴즈</b></h1>
       <div class="date">${esc(S.kid.name)}<br>${mdLabel(WEEK)} ~ ${sun.getMonth()+1}월 ${sun.getDate()}일</div></header>
+    ${rv?`<section class="praise gate"><div class="board-head"><h2>지난주 복습부터!</h2><span class="tally"><b>${rv}</b>개</span></div>
+      <p class="pmsg">지난주에 틀린 문제를 한 번씩 다시 풀면 이번 주 퀴즈가 열려요.</p>
+      <button class="next" id="goReview">복습 시작 · ${Math.min(10,rv)}문제</button></section>`:''}
     <section class="praise${all?' finished':''}">
       <div class="board-head"><h2>이번 주 퀴즈</h2><span class="tally"><b>${T.sum}</b> / ${TOTAL}</span></div>
       <div class="meter" aria-hidden="true"><i style="width:${T.sum/TOTAL*100}%"></i></div>
@@ -2716,8 +2722,8 @@ function home(){
         <span class="minis">${minis(k)}</span><span>${min===TOTAL?`${TOTAL}개 다`:min+'개 이상'}<br>뽑기 ${k}번</span></div>`).join('')}</div>
       <p class="pmsg">${msg}${all?'':` <span class="muted">일요일까지 ${daysLeft}일 남았어요.</span>`}</p>
       <button class="next" id="goDraw">${S.tickets>0?`뽑기판 가기 · ${S.tickets}번 남음`:'뽑기판 구경하기'}</button></section>
-    <h2 class="ask">${all?'더 연습해 볼까?':'어떤 퀴즈 풀까?'}</h2>
-    <div class="tiles">${TOPICS.map(t=>`<button class="tile" data-t="${t.id}"><span class="ic" aria-hidden="true">${t.ic}</span>
+    <h2 class="ask">${rv?'복습을 마치면 열려요 🔒':all?'더 연습해 볼까?':'어떤 퀴즈 풀까?'}</h2>
+    <div class="tiles">${TOPICS.map(t=>`<button class="tile" data-t="${t.id}"${rv?' disabled':''}><span class="ic" aria-hidden="true">${t.ic}</span>
       <span class="nm">${t.name}<span class="sub">10문제</span></span>
       ${T.d[t.id]!=null?`<span class="done">${T.d[t.id]}점</span>`:''}</button>`).join('')}</div>
     ${openRounds().length?`<section class="board"><div class="board-head"><h2>오답 노트</h2><span class="muted">틀린 문제 ${openRounds().reduce((s,r)=>s+r.items.length,0)}개</span></div>
@@ -2727,7 +2733,8 @@ function home(){
       <ul class="hist">${past.map(k=>{ const W=weekOf(k); const w=S.wins[k]||0;
         return `<li><span>${mdLabel(k)} 주</span><span>${W.n}/${TOPICS.length}영역 · ${W.sum}개</span><span class="hw">${w?`도장 ${w}개`:'–'}</span></li>`; }).join('')}</ul></section>`:''}
     <p class="note">한 주 동안 나눠서 풀어도 돼요 · 처음 푼 점수만 뽑기에 들어가요 · 7살 단계 · 문제 ${total}개 + 산수는 매번 새로 · ${ENDPOINT&&S.family?'기록은 부모님 시트로 보내져요':'기록은 이 기기에만'}<br><button class="linkbtn" id="me">내 정보 바꾸기</button></p>`;
-  app.querySelectorAll('.tile').forEach(b=>b.onclick=()=>start(b.dataset.t));
+  app.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{ if(!reviewLeft().length) start(b.dataset.t); });
+  const gr=document.getElementById('goReview'); if(gr) gr.onclick=startReview;
   document.getElementById('goDraw').onclick=()=>drawBoard();
   document.getElementById('me').onclick=()=>profile();
   app.querySelectorAll('.redo').forEach(b=>b.onclick=()=>redo(b.dataset.r));
@@ -2779,6 +2786,18 @@ function start(topic){ Q={topic, list:buildSet(topic), i:0, res:[]}; ask(); }
 // ───── 오답 노트: 판마다 틀린 문제를 모아 두고 다시 풀기 ─────
 const strip = q => ({t:q.t, id:q.id, q:q.q, a:q.a, c:q.c, ex:q.ex, pic:q.pic});
 const openRounds = () => S.rounds.filter(r=>r.items.length);
+
+// ───── 지난주 복습: 새 주가 시작되면 지난주까지 틀린 문제를 한 번씩 먼저 풀어야 이번 주 퀴즈가 열려요 ─────
+const qkey = q => q.q+'|'+q.a+'|'+(q.pic||'');
+function pastWrong(){ const m=new Map(); S.rounds.filter(r=>r.week<WEEK).forEach(r=>r.items.forEach(q=>{ if(!m.has(qkey(q))) m.set(qkey(q), {...q, rid:r.id}); })); return m; }
+if(!S.review || S.review.week!==WEEK){ S.review={week:WEEK, pending:[...pastWrong().keys()]}; save(); }
+function reviewLeft(){ const m=pastWrong(); S.review.pending=S.review.pending.filter(k=>m.has(k)); return S.review.pending; }
+function startReview(){
+  const m=pastWrong(); const list=reviewLeft().slice(0,10).map(k=>m.get(k)).filter(Boolean);
+  if(!list.length) return home();
+  Q={topic:'review', list:shuffle(list).map(q=>({...q, c:shuffle(q.c)})), i:0, res:[], redo:'review'}; ask();
+}
+LABEL.review='지난주 복습';
 function redo(roundId){
   const r=S.rounds.find(x=>x.id===roundId); if(!r || !r.items.length) return home();
   Q={topic:r.topic, list:shuffle(r.items).map(q=>({...q, c:shuffle(q.c)})), i:0, res:[], redo:r.id}; ask();
@@ -2790,7 +2809,7 @@ function ask(){
   app.innerHTML=`
     <div class="qbar"><button class="back" id="back">← 그만하기</button>
       <div class="dots${Q.list.length>12?' tight':''}">${Q.list.map((_,k)=>`<i class="${k<Q.i?(Q.res[k]?'ok':'no'):k===Q.i?'cur':''}"></i>`).join('')}</div></div>
-    <section class="qcard"><span class="qtag">${Q.redo?'다시 풀기 · ':''}${LABEL[q.t]} · ${Q.i+1}번</span>
+    <section class="qcard"><span class="qtag">${Q.redo==='review'?'지난주 복습 · ':Q.redo?'다시 풀기 · ':''}${LABEL[q.t]} · ${Q.i+1}번</span>
       ${q.pic?`<div class="pic${many?' many':''}" aria-hidden="true">${q.pic}</div>`:''}
       <p class="qtext">${esc(q.q)}</p></section>
     <div class="choices">${q.c.map((c,k)=>`<button class="choice" data-k="${k}"><span class="lbl">${esc(c)}</span></button>`).join('')}</div>
@@ -2821,6 +2840,7 @@ function answer(btn){
 }
 
 function finish(){
+  if(Q.redo==='review') return finishReview();
   if(Q.redo) return finishRedo();
   const n=Q.res.filter(Boolean).length;
   S.weeks[WEEK]=S.weeks[WEEK]||{}; const first=S.weeks[WEEK][Q.topic];
@@ -2870,6 +2890,27 @@ function finishRedo(){
     <button class="next home" id="home">처음으로</button></section>`;
   document.getElementById('home').onclick=home;
   const ag=document.getElementById('again'); if(ag) ag.onclick=()=>redo(r.id);
+  window.scrollTo(0,0);
+}
+
+function finishReview(){
+  Q.list.forEach((q,k)=>{
+    S.review.pending=S.review.pending.filter(x=>x!==qkey(q));
+    if(Q.res[k]){ const r=S.rounds.find(x=>x.id===q.rid); if(r) r.items=r.items.filter(x=>qkey(x)!==qkey(q)); }
+  });
+  save();
+  const still=Q.list.filter((_,k)=>!Q.res[k]); const fixed=Q.list.length-still.length;
+  send({t:'quiz', topic:'지난주 복습', score:fixed, practice:true, note:still.map(q=>`${q.q} → ${q.a}`).join(' / ')});
+  const left=reviewLeft().length;
+  app.innerHTML=`<section class="result">
+    <div class="stamp">${left?'잘하고<br>있어요':'복습<br>끝!'}</div>
+    <div class="score">${fixed}<small> / ${Q.list.length}</small></div>
+    <p class="note">${left?`복습할 문제가 ${left}개 더 남았어요.`:'이제 이번 주 퀴즈를 풀 수 있어요!'}${still.length?' 또 틀린 문제는 오답 노트에 남겨 둘게요.':''}</p>
+    ${still.length?`<div class="review"><h3>다시 보기</h3><ul>${still.map(q=>`<li>${esc(q.q)} <span class="ans">${esc(q.a)}</span></li>`).join('')}</ul></div>`:''}
+    ${left?`<button class="next" id="more">계속 복습하기 · ${Math.min(10,left)}문제</button>`:''}
+    <button class="next home" id="home">${left?'처음으로':'이번 주 퀴즈 하러 가기'}</button></section>`;
+  document.getElementById('home').onclick=home;
+  const mo=document.getElementById('more'); if(mo) mo.onclick=startReview;
   window.scrollTo(0,0);
 }
 
