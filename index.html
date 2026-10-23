@@ -131,6 +131,8 @@ button.card:not(:disabled):active{transform:translate(2px,2px); box-shadow:none}
 .review .next{width:100%}
 .praise.gate{border-color:var(--red); background:var(--soft)}
 .tile:disabled{opacity:.4; box-shadow:none; cursor:not-allowed}
+.tile.bonus:disabled{border-style:dashed}
+.tile.bonus:not(:disabled){border-color:var(--red); box-shadow:3px 3px 0 var(--red)}
 .hist{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
 .hist li{display:grid; grid-template-columns:1fr auto auto; gap:12px; padding:6px 0; border-bottom:1px solid var(--line); font-size:14px; font-variant-numeric:tabular-nums}
 .hist li:last-child{border-bottom:none}
@@ -2977,7 +2979,7 @@ function home(){
   const T=thisWeek(); const got=stampsFor(T.sum); const all=T.n===MAIN.length;
   const total=Object.values(BANK).reduce((s,b)=>s+b.length,0);
   const msg = all
-    ? (got?`다 풀었어요! <b>뽑기 ${got}번</b>을 받았어요.`:'다 풀었어요! 뽑기는 다음 주에 다시 도전!')
+    ? (got?`다 풀었어요! <b>뽑기 ${got}번</b>을 받았어요.`:'다 풀었어요! 뽑기는 다음 주에 다시 도전!')+(BONUS.some(t=>T.d[t.id]==null)?' 영어 보너스가 열렸어요!':'')
     : T.max>=RULES[RULES.length-1][0] ? `${MAIN.length-T.n}영역 남았어요. 다 맞히면 뽑기 ${stampsFor(T.max)}번!` : `${MAIN.length-T.n}영역 남았어요. 이번 주는 연습하는 주!`;
   const past=Object.keys(S.weeks).filter(k=>k<WEEK).sort().reverse().slice(0,4);
   const rv=reviewLeft().length;
@@ -2995,9 +2997,9 @@ function home(){
       <p class="pmsg">${msg}${all?'':` <span class="muted">일요일까지 ${daysLeft}일 남았어요.</span>`}</p>
       <button class="next" id="goDraw">${S.tickets>0?`뽑기판 가기 · ${S.tickets}번 남음`:'뽑기판 구경하기'}</button></section>
     <h2 class="ask">${rv?'복습을 마치면 열려요 🔒':all?'더 연습해 볼까?':'어떤 퀴즈 풀까?'}</h2>
-    <div class="tiles">${TOPICS.map(t=>`<button class="tile" data-t="${t.id}"${rv?' disabled':''}><span class="ic" aria-hidden="true">${t.ic}</span>
-      <span class="nm">${t.name}<span class="sub">${t.bonus?'보너스':'10문제'}</span></span>
-      ${T.d[t.id]!=null?`<span class="done">${T.d[t.id]}점</span>`:''}</button>`).join('')}</div>
+    <div class="tiles">${TOPICS.map(t=>{ const lock=t.bonus&&!all; return `<button class="tile${t.bonus?' bonus':''}" data-t="${t.id}"${rv||lock?' disabled':''}><span class="ic" aria-hidden="true">${lock?'🔒':t.ic}</span>
+      <span class="nm">${t.name}<span class="sub">${t.bonus?(lock?'보너스 · 다른 영역을 다 풀면 열려요':'보너스 · 10문제'):'10문제'}</span></span>
+      ${T.d[t.id]!=null?`<span class="done">${T.d[t.id]}점</span>`:''}</button>`; }).join('')}</div>
     ${openRounds().length?`<section class="board"><div class="board-head"><h2>오답 노트</h2><span class="muted">틀린 문제 ${openRounds().reduce((s,r)=>s+r.items.length,0)}개</span></div>
       <ul class="notes">${openRounds().slice(0,8).map(r=>`<li><span>${LABEL[r.topic]}</span><span class="muted">${+r.date.slice(5,7)}/${+r.date.slice(8)} · ${r.items.length}개 남음</span>
         <button class="redo" data-r="${r.id}">다시 풀기</button></li>`).join('')}</ul></section>`:''}
@@ -3005,7 +3007,8 @@ function home(){
       <ul class="hist">${past.map(k=>{ const W=weekOf(k); const w=S.wins[k]||0;
         return `<li><span>${mdLabel(k)} 주</span><span>${W.n}/${MAIN.length}영역 · ${W.sum}개</span><span class="hw">${w?`도장 ${w}개`:'–'}</span></li>`; }).join('')}</ul></section>`:''}
     <p class="note">한 주 동안 나눠서 풀어도 돼요 · 처음 푼 점수만 뽑기에 들어가요 · 7살 단계 · 문제 ${total}개 + 산수는 매번 새로 · ${ENDPOINT&&S.family?'기록은 부모님 시트로 보내져요':'기록은 이 기기에만'}<br><button class="linkbtn" id="me">내 정보 바꾸기</button></p>`;
-  app.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{ if(!reviewLeft().length) start(b.dataset.t); });
+  // 영어 보너스는 이번 주에 다른 영역을 모두 처음 풀고 나면 열려요
+  app.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{ if(reviewLeft().length) return; const t=TOPICS.find(x=>x.id===b.dataset.t); if(t.bonus && thisWeek().n<MAIN.length) return; start(t.id); });
   const gr=document.getElementById('goReview'); if(gr) gr.onclick=startReview;
   document.getElementById('goDraw').onclick=()=>drawBoard();
   document.getElementById('me').onclick=()=>profile();
