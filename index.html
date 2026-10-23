@@ -200,7 +200,6 @@ button.card:not(:disabled):active{transform:translate(2px,2px); box-shadow:none}
 const TOPICS = [
   {id:'math', name:'산수', ic:'➗'},
   {id:'hangul', name:'국어', ic:'✏️'},
-  {id:'english', name:'영어', ic:'🔤'},
   {id:'animal', name:'동물', ic:'🦁'},
   {id:'bug', name:'곤충', ic:'🐞'},
   {id:'space', name:'우주', ic:'🪐'},
@@ -209,6 +208,7 @@ const TOPICS = [
   {id:'korea', name:'역사', ic:'👑'},
   {id:'dino', name:'공룡', ic:'🦖'},
   {id:'pokemon', name:'포켓몬', ic:'⚡'},
+  {id:'english', name:'영어', ic:'🔤', bonus:true},
 ];
 // BANK:START (bank/*.json 에서 python bank/merge.py 로 채워요)
 const BANK = {
@@ -2913,8 +2913,10 @@ const app=document.getElementById('app');
 const esc=s=>String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
 let Q=null;
 
-// 우리 집 규칙: 한 주 110문제(11영역) 중 맞힌 개수 → 뽑기 횟수. 100개 이상 15번, 85개 이상 10번, 70개 이상 5번
-const TOTAL=TOPICS.length*10;
+// 우리 집 규칙: 한 주 100문제(10영역) 중 맞힌 개수 → 뽑기 횟수. 100개 이상 15번, 85개 이상 10번, 70개 이상 5번
+// 영어는 보너스: 안 풀어도 되고, 풀면 맞힌 개수만 더해져요
+const MAIN=TOPICS.filter(t=>!t.bonus), BONUS=TOPICS.filter(t=>t.bonus);
+const TOTAL=MAIN.length*10;
 const RULES=[[100,15],[85,10],[70,5]];
 const stampsFor=n=>{ for(const [min,k] of RULES) if(n>=min) return k; return 0; };
 // 규칙이 바뀌면 이미 다 푼 주도 새 규칙으로 다시 계산해서 모자란 뽑기를 더 줘요
@@ -2922,7 +2924,8 @@ const OLD_RULES=[[100,15],[90,10],[80,5]];
 (function topUp(){
   let changed=false;
   for(const [key,w] of Object.entries(S.weeks)){
-    if(!w._g) continue;
+    // 영어가 보너스가 되면서 이번 주 10영역을 이미 다 푼 경우도 여기서 뽑기를 줘요
+    if(!w._g){ if(key===WEEK && MAIN.every(t=>w[t.id]!=null)){ w._g=1; w._got=0; } else continue; }
     const sum=TOPICS.reduce((s,t)=>s+(w[t.id]||0),0);
     if(w._got==null){ w._got=0; for(const [min,k] of OLD_RULES) if(sum>=min){ w._got=k; break; } }
     const now=stampsFor(sum);
@@ -2931,7 +2934,8 @@ const OLD_RULES=[[100,15],[90,10],[80,5]];
   if(changed) save();
 })();
 function weekOf(key){ const d=S.weeks[key]||{}; const ids=TOPICS.map(t=>t.id).filter(id=>d[id]!=null);
-  const sum=ids.reduce((s,id)=>s+d[id],0); return {d, n:ids.length, sum, max:sum+(TOPICS.length-ids.length)*10}; }
+  const sum=ids.reduce((s,id)=>s+d[id],0); const n=MAIN.filter(t=>d[t.id]!=null).length;
+  return {d, n, sum, max:sum+(TOPICS.length-ids.length)*10}; }
 const thisWeek=()=>weekOf(WEEK);
 const mdLabel = key => { const d=new Date(key+'T00:00'); return `${d.getMonth()+1}월 ${d.getDate()}일`; };
 const minis=k=>k>3 ? `<span class="mini">뽑</span><span class="times">×${k}</span>` : [...Array(k)].map(()=>'<span class="mini">뽑</span>').join('');
@@ -2970,11 +2974,11 @@ function home(){
   if(!S.kid) return profile();
   const now=new Date(); const sun=new Date(monday(now)); sun.setDate(sun.getDate()+6);
   const daysLeft=Math.round((sun-new Date(TODAY+'T00:00'))/864e5)+1;
-  const T=thisWeek(); const got=stampsFor(T.sum); const all=T.n===TOPICS.length;
+  const T=thisWeek(); const got=stampsFor(T.sum); const all=T.n===MAIN.length;
   const total=Object.values(BANK).reduce((s,b)=>s+b.length,0);
   const msg = all
     ? (got?`다 풀었어요! <b>뽑기 ${got}번</b>을 받았어요.`:'다 풀었어요! 뽑기는 다음 주에 다시 도전!')
-    : T.max>=RULES[RULES.length-1][0] ? `${TOPICS.length-T.n}영역 남았어요. 다 맞히면 뽑기 ${stampsFor(T.max)}번!` : `${TOPICS.length-T.n}영역 남았어요. 이번 주는 연습하는 주!`;
+    : T.max>=RULES[RULES.length-1][0] ? `${MAIN.length-T.n}영역 남았어요. 다 맞히면 뽑기 ${stampsFor(T.max)}번!` : `${MAIN.length-T.n}영역 남았어요. 이번 주는 연습하는 주!`;
   const past=Object.keys(S.weeks).filter(k=>k<WEEK).sort().reverse().slice(0,4);
   const rv=reviewLeft().length;
   app.innerHTML=`
@@ -2985,21 +2989,21 @@ function home(){
       <button class="next" id="goReview">복습 시작 · ${Math.min(10,rv)}문제</button></section>`:''}
     <section class="praise${all?' finished':''}">
       <div class="board-head"><h2>이번 주 퀴즈</h2><span class="tally"><b>${T.sum}</b> / ${TOTAL}</span></div>
-      <div class="meter" aria-hidden="true"><i style="width:${T.sum/TOTAL*100}%"></i></div>
+      <div class="meter" aria-hidden="true"><i style="width:${Math.min(100,T.sum/TOTAL*100)}%"></i></div>
       <div class="rules">${RULES.map(([min,k])=>`<div class="rule${T.sum>=min?' got':T.max<min?' gone':''}">
-        <span class="minis">${minis(k)}</span><span>${min===TOTAL?`${TOTAL}개 다`:min+'개 이상'}<br>뽑기 ${k}번</span></div>`).join('')}</div>
+        <span class="minis">${minis(k)}</span><span>${min}개 이상<br>뽑기 ${k}번</span></div>`).join('')}</div>
       <p class="pmsg">${msg}${all?'':` <span class="muted">일요일까지 ${daysLeft}일 남았어요.</span>`}</p>
       <button class="next" id="goDraw">${S.tickets>0?`뽑기판 가기 · ${S.tickets}번 남음`:'뽑기판 구경하기'}</button></section>
     <h2 class="ask">${rv?'복습을 마치면 열려요 🔒':all?'더 연습해 볼까?':'어떤 퀴즈 풀까?'}</h2>
     <div class="tiles">${TOPICS.map(t=>`<button class="tile" data-t="${t.id}"${rv?' disabled':''}><span class="ic" aria-hidden="true">${t.ic}</span>
-      <span class="nm">${t.name}<span class="sub">10문제</span></span>
+      <span class="nm">${t.name}<span class="sub">${t.bonus?'보너스':'10문제'}</span></span>
       ${T.d[t.id]!=null?`<span class="done">${T.d[t.id]}점</span>`:''}</button>`).join('')}</div>
     ${openRounds().length?`<section class="board"><div class="board-head"><h2>오답 노트</h2><span class="muted">틀린 문제 ${openRounds().reduce((s,r)=>s+r.items.length,0)}개</span></div>
       <ul class="notes">${openRounds().slice(0,8).map(r=>`<li><span>${LABEL[r.topic]}</span><span class="muted">${+r.date.slice(5,7)}/${+r.date.slice(8)} · ${r.items.length}개 남음</span>
         <button class="redo" data-r="${r.id}">다시 풀기</button></li>`).join('')}</ul></section>`:''}
     ${past.length?`<section class="board"><div class="board-head"><h2>지난 주들</h2></div>
       <ul class="hist">${past.map(k=>{ const W=weekOf(k); const w=S.wins[k]||0;
-        return `<li><span>${mdLabel(k)} 주</span><span>${W.n}/${TOPICS.length}영역 · ${W.sum}개</span><span class="hw">${w?`도장 ${w}개`:'–'}</span></li>`; }).join('')}</ul></section>`:''}
+        return `<li><span>${mdLabel(k)} 주</span><span>${W.n}/${MAIN.length}영역 · ${W.sum}개</span><span class="hw">${w?`도장 ${w}개`:'–'}</span></li>`; }).join('')}</ul></section>`:''}
     <p class="note">한 주 동안 나눠서 풀어도 돼요 · 처음 푼 점수만 뽑기에 들어가요 · 7살 단계 · 문제 ${total}개 + 산수는 매번 새로 · ${ENDPOINT&&S.family?'기록은 부모님 시트로 보내져요':'기록은 이 기기에만'}<br><button class="linkbtn" id="me">내 정보 바꾸기</button></p>`;
   app.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{ if(!reviewLeft().length) start(b.dataset.t); });
   const gr=document.getElementById('goReview'); if(gr) gr.onclick=startReview;
@@ -3113,8 +3117,10 @@ function finish(){
   const n=Q.res.filter(Boolean).length;
   S.weeks[WEEK]=S.weeks[WEEK]||{}; const first=S.weeks[WEEK][Q.topic];
   if(first==null) S.weeks[WEEK][Q.topic]=n;
-  const T=thisWeek(); const got=stampsFor(T.sum);
-  if(T.n===TOPICS.length && !S.weeks[WEEK]._g){ S.weeks[WEEK]._g=1; S.weeks[WEEK]._got=got; S.tickets=(S.tickets||0)+got; }
+  const T=thisWeek(); const got=stampsFor(T.sum); const W=S.weeks[WEEK];
+  const doneNow=T.n===MAIN.length && !W._g; let extra=0;
+  if(doneNow){ W._g=1; W._got=got; S.tickets=(S.tickets||0)+got; }
+  else if(W._g && got>(W._got||0)){ extra=got-(W._got||0); W._got=got; S.tickets=(S.tickets||0)+extra; }
   const miss=Q.list.filter((_,k)=>!Q.res[k]);
   let round=null;
   if(miss.length){ round={id:uid(), week:WEEK, date:TODAY, topic:Q.topic, total:miss.length, items:miss.map(strip)}; S.rounds=[round, ...S.rounds].slice(0,40); }
@@ -3122,10 +3128,14 @@ function finish(){
   send({t:'quiz', topic:LABEL[Q.topic], score:n, practice:first!=null,
     note:miss.map(q=>`${q.pic&&q.t!=='math'&&[...q.pic].length<=2?q.pic+' ':''}${q.q} → ${q.a}`).join(' / ')});
   const word = n>=8?'참<br>잘했어요':n>=5?'잘했어요':'힘내요!';
+  const bonus = TOPICS.find(t=>t.id===Q.topic)?.bonus;
   const day = first!=null ? `<p class="note">연습 판이라 이번 주 점수는 처음 푼 ${first}점 그대로예요.</p>`
-    : T.n===TOPICS.length ? `<div class="praise finished"><div class="board-head"><h2>이번 주 ${TOTAL}문제 끝!</h2><span class="tally"><b>${T.sum}</b> / ${TOTAL}</span></div>
+    : extra ? `<div class="praise finished"><div class="board-head"><h2>보너스 +${n}!</h2><span class="tally"><b>${T.sum}</b> / ${TOTAL}</span></div>
+        <p class="pmsg"><b>뽑기 ${extra}번</b>을 더 받았어요!</p><div class="minis big">${minis(extra)}</div><button class="next" id="goDraw">뽑기하러 가기</button></div>`
+    : bonus ? `<p class="note">보너스 +${n}개! 이번 주 맞힌 문제 ${T.sum}개${T.n<MAIN.length?` · ${MAIN.length-T.n}영역 남았어요`:''}</p>`
+    : doneNow ? `<div class="praise finished"><div class="board-head"><h2>이번 주 ${TOTAL}문제 끝!</h2><span class="tally"><b>${T.sum}</b> / ${TOTAL}</span></div>
         <p class="pmsg">${got?`<b>뽑기 ${got}번</b>을 받았어요!`:'뽑기는 다음 주에 다시 도전!'}</p>${got?`<div class="minis big">${minis(got)}</div><button class="next" id="goDraw">뽑기하러 가기</button>`:''}</div>`
-    : `<p class="note">이번 주 맞힌 문제 ${T.sum}개 · ${TOPICS.length-T.n}영역 남았어요</p>`;
+    : `<p class="note">이번 주 맞힌 문제 ${T.sum}개 · ${MAIN.length-T.n}영역 남았어요</p>`;
   app.innerHTML=`<section class="result">
     <div class="stamp">${word}</div>
     <div class="score">${n}<small> / 10</small></div>
