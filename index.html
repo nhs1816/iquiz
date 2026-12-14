@@ -2928,6 +2928,9 @@ geo:[
 ],
 };
 // BANK:END
+// FAMILY:START (python make_family.py 로 채워요. 가족 코드로 잠근 문제라 코드가 있는 기기에서만 열려요)
+const FAMILY_ENC = null;
+// FAMILY:END
 
 // ───── 산수 문제 자동 생성 ─────
 const R = (a,b)=>a+Math.floor(Math.random()*(b-a+1));
@@ -3035,7 +3038,7 @@ function buildSet(topic){
   if(topic==='math'){ const seen=new Set(); qs=[]; let w=0;
     const nWeak=Math.min(4, Object.values(S.mweak).filter(v=>v>0).length*2);
     while(qs.length<10){ const m=(w<nWeak && weakMath()) || makeMath(); if(!seen.has(m.q+m.pic)){ seen.add(m.q+m.pic); qs.push(m); if(w<nWeak) w++; } } }
-  else qs=pickFrom(topic,10);
+  else qs=pickFrom(topic, TOPICS.find(t=>t.id===topic)?.n||10);
   return shuffle(qs).map(q=>({...q, c:shuffle(q.c)}));
 }
 const LABEL = {}; TOPICS.forEach(t=>LABEL[t.id]=t.name);
@@ -3067,7 +3070,7 @@ const OLD_RULES=[[100,15],[90,10],[80,5]];
 })();
 function weekOf(key){ const d=S.weeks[key]||{}; const ids=TOPICS.map(t=>t.id).filter(id=>d[id]!=null);
   const sum=ids.reduce((s,id)=>s+d[id],0); const n=MAIN.filter(t=>d[t.id]!=null).length;
-  return {d, n, sum, max:sum+(TOPICS.length-ids.length)*10}; }
+  return {d, n, sum, max:sum+TOPICS.filter(t=>d[t.id]==null).reduce((s,t)=>s+(t.n||10),0)}; }
 const thisWeek=()=>weekOf(WEEK);
 const mdLabel = key => { const d=new Date(key+'T00:00'); return `${d.getMonth()+1}월 ${d.getDate()}일`; };
 const minis=k=>k>3 ? `<span class="mini">뽑</span><span class="times">×${k}</span>` : [...Array(k)].map(()=>'<span class="mini">뽑</span>').join('');
@@ -3102,7 +3105,25 @@ function drawBoard(reveal){
   window.scrollTo(0,0);
 }
 
+// ───── 가족 문제 (보너스 5문제): 가족 코드로 잠가 둔 문제를 이 기기의 가족 코드로 열어요 ─────
+const b64 = t => Uint8Array.from(atob(t), ch=>ch.charCodeAt(0));
+let familyOpen = '';
+async function loadFamily(){
+  const code=(S.family||'').trim();
+  if(!FAMILY_ENC || !code || !crypto.subtle || familyOpen===code) return false;
+  try{
+    const base=await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2', salt:b64(FAMILY_ENC.salt), iterations:FAMILY_ENC.iter, hash:'SHA-512'}, base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM', iv:b64(FAMILY_ENC.iv)}, key, b64(FAMILY_ENC.data));
+    BANK.family=JSON.parse(new TextDecoder().decode(plain));
+    if(!TOPICS.some(t=>t.id==='family')) TOPICS.push({id:'family', name:'가족', ic:'🏠', bonus:true, n:5});
+    LABEL.family='가족'; familyOpen=code; return true;
+  }catch(e){ return false; }
+}
+const refreshFamily = () => loadFamily().then(ok=>{ if(ok && !Q && document.querySelector('.tiles')) home(); });
+
 function home(){
+  Q=null;
   if(!S.kid) return profile();
   const now=new Date(); const sun=new Date(monday(now)); sun.setDate(sun.getDate()+6);
   const daysLeft=Math.round((sun-new Date(TODAY+'T00:00'))/864e5)+1;
@@ -3128,7 +3149,7 @@ function home(){
       <button class="next" id="goDraw">${S.tickets>0?`뽑기판 가기 · ${S.tickets}번 남음`:'뽑기판 구경하기'}</button></section>
     <h2 class="ask">${rv?'복습을 마치면 열려요 🔒':all?'더 연습해 볼까?':'어떤 퀴즈 풀까?'}</h2>
     <div class="tiles">${TOPICS.map(t=>{ const lock=t.bonus&&!all; return `<button class="tile${t.bonus?' bonus':''}" data-t="${t.id}"${rv||lock?' disabled':''}><span class="ic" aria-hidden="true">${lock?'🔒':t.ic}</span>
-      <span class="nm">${t.name}<span class="sub">${t.bonus?(lock?'보너스 · 다른 영역을 다 풀면 열려요':'보너스 · 10문제'):'10문제'}</span></span>
+      <span class="nm">${t.name}<span class="sub">${t.bonus?(lock?'보너스 · 다른 영역을 다 풀면 열려요':`보너스 · ${t.n||10}문제`):'10문제'}</span></span>
       ${T.d[t.id]!=null?`<span class="done">${T.d[t.id]}점</span>`:''}</button>`; }).join('')}</div>
     ${openRounds().length?`<section class="board"><div class="board-head"><h2>오답 노트</h2><span class="muted">틀린 문제 ${openRounds().reduce((s,r)=>s+r.items.length,0)}개</span></div>
       <ul class="notes">${openRounds().slice(0,8).map(r=>`<li><span>${LABEL[r.topic]}</span><span class="muted">${+r.date.slice(5,7)}/${+r.date.slice(8)} · ${r.items.length}개 남음</span>
@@ -3176,7 +3197,7 @@ function profile(){
     const name=document.getElementById('pfName').value.trim(); if(!name) return;
     S.kid={id:(S.kid&&S.kid.id)||uid(), name, age:+document.getElementById('pfAge').value, gender:f.querySelector('input[name=pfG]:checked').value};
     const c=document.getElementById('pfCode'); if(c) S.family=c.value.trim();
-    save(); send({t:'profile'}); flush(); home(); };
+    save(); send({t:'profile'}); flush(); home(); refreshFamily(); };
   const b=document.getElementById('pfBack'); if(b) b.onclick=home;
   const w=document.getElementById('wipe');
   if(w){ const ask=document.getElementById('wipeAsk');
@@ -3281,7 +3302,7 @@ function finish(){
     : `<p class="note">이번 주 맞힌 문제 ${T.sum}개 · ${MAIN.length-T.n}영역 남았어요</p>`;
   app.innerHTML=`<section class="result">
     <div class="stamp">${word}</div>
-    <div class="score">${n}<small> / 10</small></div>
+    <div class="score">${n}<small> / ${Q.list.length}</small></div>
     ${day}
     ${miss.length?`<div class="review"><h3>다시 보기</h3><ul>${miss.map(q=>`<li>${esc(q.q)} <span class="ans">${esc(q.a)}</span>${q.asked?' <span class="askedtag">물어봄</span>':''}</li>`).join('')}</ul>
       <button class="next" id="redo">${miss.some(q=>q.asked)?'혼자 다시 풀기':'틀린 문제 다시 풀기'} · ${miss.length}개</button>
@@ -3337,7 +3358,7 @@ function finishReview(){
   window.scrollTo(0,0);
 }
 
-home(); flush();
+home(); flush(); refreshFamily();
 </script>
 
 <script>
